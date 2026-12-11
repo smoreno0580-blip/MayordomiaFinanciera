@@ -150,10 +150,47 @@ namespace MayordomiaFinanciera.Web.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Register(string name, string email, string phone, string password, DateTime birthDate, string country, string groupId)
+        public async Task<IActionResult> Register(
+            string name,
+            string email,
+            string phone,
+            string password,
+            DateTime birthDate,
+            string country,
+            string groupId,
+            string? website = null,
+            long? formStartedAt = null)
         {
             try
             {
+                // 0a. Honeypot: si un bot completó el campo oculto, rechazar de inmediato
+                if (!string.IsNullOrWhiteSpace(website))
+                {
+                    return BadRequest("Solicitud no válida.");
+                }
+
+                // 0b. Tiempo mínimo de llenado (al menos 3 segundos desde que se cargó la vista)
+                if (formStartedAt.HasValue)
+                {
+                    long nowSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    if (formStartedAt.Value > 0 && (nowSeconds - formStartedAt.Value) < 3)
+                    {
+                        ModelState.AddModelError(string.Empty, "El envío fue demasiado rápido. Por favor completa el formulario con calma.");
+                        await LoadGroupsAsync();
+                        return View("Login");
+                    }
+                }
+
+                string normalizedEmail = (email ?? string.Empty).Trim().ToLowerInvariant();
+                string cleanName = (name ?? string.Empty).Trim();
+
+                if (string.IsNullOrWhiteSpace(cleanName) || string.IsNullOrWhiteSpace(normalizedEmail) || string.IsNullOrWhiteSpace(password))
+                {
+                    ModelState.AddModelError(string.Empty, "Por favor completa nombre, correo y contraseña.");
+                    await LoadGroupsAsync();
+                    return View("Login");
+                }
+
                 // 1. Convertir el groupId recibido a un Guid de forma segura
                 Guid? parsedGroupId = null;
                 if (!string.IsNullOrEmpty(groupId) && Guid.TryParse(groupId, out Guid idVal))
@@ -161,9 +198,9 @@ namespace MayordomiaFinanciera.Web.Controllers
                     parsedGroupId = idVal;
                 }
 
-                // 2. Verificar si el correo ya existe
-                string checkEmailQuery = "SELECT COUNT(1) FROM users WHERE email = @email;";
-                var checkParams = new NpgsqlParameter[] { new NpgsqlParameter("@email", email ?? "") };
+                // 2. Verificar si el correo ya existe (insensible a mayúsculas y espacios)
+                string checkEmailQuery = "SELECT COUNT(1) FROM users WHERE LOWER(TRIM(email)) = @email;";
+                var checkParams = new NpgsqlParameter[] { new NpgsqlParameter("@email", normalizedEmail) };
                 DataTable emailCheckResult = await _postgresRepository.ExecuteQueryAsync(checkEmailQuery, checkParams);
 
                 if (emailCheckResult.Rows.Count > 0 && Convert.ToInt32(emailCheckResult.Rows[0][0]) > 0)
@@ -179,12 +216,12 @@ namespace MayordomiaFinanciera.Web.Controllers
 
                 var parameters = new NpgsqlParameter[]
                 {
-                    new NpgsqlParameter("@name", name ?? (object)DBNull.Value),
-                    new NpgsqlParameter("@email", email ?? (object)DBNull.Value),
-                    new NpgsqlParameter("@phone", phone ?? (object)DBNull.Value),
-                    new NpgsqlParameter("@password", password ?? (object)DBNull.Value),
+                    new NpgsqlParameter("@name", cleanName),
+                    new NpgsqlParameter("@email", normalizedEmail),
+                    new NpgsqlParameter("@phone", string.IsNullOrWhiteSpace(phone) ? (object)DBNull.Value : phone.Trim()),
+                    new NpgsqlParameter("@password", password),
                     new NpgsqlParameter("@birthDate", birthDate),
-                    new NpgsqlParameter("@country", country ?? (object)DBNull.Value),
+                    new NpgsqlParameter("@country", string.IsNullOrWhiteSpace(country) ? (object)DBNull.Value : country.Trim()),
                     new NpgsqlParameter("@groupId", parsedGroupId.HasValue ? parsedGroupId.Value : (object)DBNull.Value)
                 };
 
@@ -207,10 +244,10 @@ namespace MayordomiaFinanciera.Web.Controllers
                 try
                 {
                     await _emailService.SendRegistrationConfirmationAsync(
-                        toEmail: email,
-                        fullName: name,
+                        toEmail: normalizedEmail,
+                        fullName: cleanName,
                         groupName: groupName,
-                        username: email,
+                        username: normalizedEmail,
                         rawPassword: password
                     );
                 }
@@ -386,8 +423,6 @@ namespace MayordomiaFinanciera.Web.Controllers
                 return Json(new { success = false, message = $"Error al restablecer la contraseña: {ex.Message}" });
             }
         }
-
-        
 
         #endregion
     }

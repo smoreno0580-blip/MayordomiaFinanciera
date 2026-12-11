@@ -6,11 +6,12 @@
     var spanishSpeakingCountries = new List<string>
     {
         "Panamá", "España", "Argentina", "Bolivia", "Chile", "Colombia", "Costa Rica",
-        "Cuba", "Ecuador", "El Salvador", "Guatemala", "Honduras", "México",
-        "Nicaragua", "Paraguay", "Perú", "República Dominicana", "Uruguay", "Venezuela"
+        "Cuba", "Ecuador", "El Salvador", "Estados Unidos", "Guatemala", "Honduras", "México",
+        "Nicaragua", "Paraguay", "Perú", "Puerto Rico", "República Dominicana", "Uruguay", "Venezuela"
     };
 
     DataTable groupsTable = ViewBag.GroupsList as DataTable ?? ViewBag.Groups as DataTable ?? new DataTable();
+    long registerFormStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 }
 @if (ViewBag.DebugMessage != null)
 {
@@ -100,8 +101,18 @@
             <div id="auth-register-form" class="hidden">
                 <h3 class="text-2xl font-bold text-[#1B365D] mb-2">Inscripción de Alumno</h3>
                 <p class="text-sm text-gray-500 mb-6">Regístrate para comenzar tu formación en Mayordomía.</p>
-                <form asp-action="Register" method="post" class="space-y-4">
+                <form id="registerForm" asp-action="Register" method="post" class="space-y-4">
                     @Html.AntiForgeryToken()
+
+                    <!-- Honeypot anti-bot: los humanos no ven ni llenan este campo -->
+                    <div style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+                        <label for="reg_website">Sitio web</label>
+                        <input type="text" id="reg_website" name="website" value="" tabindex="-1" autocomplete="off" />
+                    </div>
+
+                    <!-- Marca de tiempo (segundos UTC) al renderizar la vista -->
+                    <input type="hidden" id="reg_formStartedAt" name="formStartedAt" value="@registerFormStartedAt" />
+
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Nombre Completo</label>
                         <input type="text" name="name" required placeholder="Juan Pérez" class="w-full px-4 py-3 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1B365D] focus:outline-none">
@@ -140,25 +151,21 @@
                             <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Grupo Asignado</label>
                             <select name="groupId" class="w-full px-4 py-3 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-[#1B365D] focus:outline-none">
                                 <option value="">Seleccione un grupo...</option>
-                                @if (ViewBag.GroupsList != null)
+                                @if (groupsTable.Rows.Count > 0)
                                 {
-                                    var groupsTbl = ViewBag.GroupsList as System.Data.DataTable;
-                                    if (groupsTbl != null && groupsTbl.Rows.Count > 0)
+                                    foreach (System.Data.DataRow gRow in groupsTable.Rows)
                                     {
-                                        foreach (System.Data.DataRow gRow in groupsTbl.Rows)
-                                        {
-                                            var gId = groupsTbl.Columns.Contains("Id") ? gRow["Id"] : groupsTbl.Columns.Contains("id") ? gRow["id"] : null;
-                                            var gName = groupsTbl.Columns.Contains("Name") ? gRow["Name"] : groupsTbl.Columns.Contains("name") ? gRow["name"] : "";
-                                            var gCountry = groupsTbl.Columns.Contains("Country") ? gRow["Country"] : groupsTbl.Columns.Contains("country") ? gRow["country"] : "";
+                                        var gId = groupsTable.Columns.Contains("Id") ? gRow["Id"] : groupsTable.Columns.Contains("id") ? gRow["id"] : null;
+                                        var gName = groupsTable.Columns.Contains("Name") ? gRow["Name"] : groupsTable.Columns.Contains("name") ? gRow["name"] : "";
+                                        var gCountry = groupsTable.Columns.Contains("Country") ? gRow["Country"] : groupsTable.Columns.Contains("country") ? gRow["country"] : "";
 
-                                            <option value="@gId">@gName (@gCountry)</option>
-                                        }
+                                        <option value="@gId">@gName (@gCountry)</option>
                                     }
                                 }
                             </select>
                         </div>
                     </div>
-                    <button type="submit" class="w-full bg-[#00A8CC] text-[#1B365D] font-bold py-3 rounded-lg hover:bg-[#A88647] hover:text-white transition-all shadow-md">
+                    <button id="registerSubmitBtn" type="submit" class="w-full bg-[#00A8CC] text-[#1B365D] font-bold py-3 rounded-lg hover:bg-[#A88647] hover:text-white transition-all shadow-md">
                         Completar Inscripción
                     </button>
                     <p class="text-xs text-gray-500 mt-2">***IMPORTANTE*** Sus datos serán utilizados de forma confidencial. Solo para uso de los estudios de Finanzas Personales.</p>
@@ -252,5 +259,34 @@
                 loginForm.classList.add('hidden');
             }
         }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const registerForm = document.getElementById('registerForm');
+            const submitBtn = document.getElementById('registerSubmitBtn');
+            const startedInput = document.getElementById('reg_formStartedAt');
+
+            if (registerForm && startedInput) {
+                registerForm.addEventListener('submit', function (e) {
+                    const honeypotValue = (document.getElementById('reg_website')?.value || '').trim();
+                    if (honeypotValue !== '') {
+                        e.preventDefault();
+                        return false;
+                    }
+
+                    const startedAt = parseInt(startedInput.value || '0', 10);
+                    const nowSeconds = Math.floor(Date.now() / 1000);
+                    if (startedAt > 0 && (nowSeconds - startedAt) < 3) {
+                        e.preventDefault();
+                        alert('Por favor completa el formulario con calma antes de enviar.');
+                        return false;
+                    }
+
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
+                    }
+                });
+            }
+        });
     </script>
 }
