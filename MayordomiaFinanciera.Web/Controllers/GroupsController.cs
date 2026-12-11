@@ -34,7 +34,13 @@ namespace MayordomiaFinanciera.Web.Controllers
             if (hasChurch)
             {
                 groupsQuery = "SELECT * FROM groups WHERE church_id = @ChurchId ORDER BY created_at DESC;";
-                teachersQuery = "SELECT * FROM users WHERE (LOWER(role) = 'teacher' OR LOWER(role) = 'pastor') AND church_id = @ChurchId ORDER BY name;";
+                teachersQuery = @"
+                    SELECT *
+                    FROM users
+                    WHERE (LOWER(TRIM(COALESCE(role, ''))) IN ('teacher', 'pastor')
+                       OR LOWER(TRIM(COALESCE(church_role, ''))) IN ('teacher', 'pastor'))
+                      AND (church_id = @ChurchId OR church_id IS NULL)
+                    ORDER BY name;";
 
                 groupParams = new NpgsqlParameter[] { new NpgsqlParameter("@ChurchId", churchId) };
                 teacherParams = new NpgsqlParameter[] { new NpgsqlParameter("@ChurchId", churchId) };
@@ -42,13 +48,18 @@ namespace MayordomiaFinanciera.Web.Controllers
             else
             {
                 groupsQuery = "SELECT * FROM groups WHERE church_id IS NULL ORDER BY created_at DESC;";
-                teachersQuery = "SELECT * FROM users WHERE (LOWER(role) = 'teacher' OR LOWER(role) = 'pastor') AND church_id IS NULL ORDER BY name;";
+                teachersQuery = @"
+                    SELECT *
+                    FROM users
+                    WHERE LOWER(TRIM(COALESCE(role, ''))) IN ('teacher', 'pastor')
+                       OR LOWER(TRIM(COALESCE(church_role, ''))) IN ('teacher', 'pastor')
+                    ORDER BY name;";
 
                 groupParams = null;
                 teacherParams = null;
             }
 
-            // Obtener Grupos y Profesores filtrados por contexto eclesial
+            // Obtener Grupos y Profesores según el contexto del usuario
             DataTable dtGroups = await _postgresRepository.ExecuteQueryAsync(groupsQuery, groupParams);
             DataTable dtTeachers = await _postgresRepository.ExecuteQueryAsync(teachersQuery, teacherParams);
 
